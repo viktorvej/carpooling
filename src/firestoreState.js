@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { initializeApp } from "firebase/app";
-import { initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, writeBatch } from "firebase/firestore";
+import { initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, collection, doc, onSnapshot, writeBatch } from "firebase/firestore";
 import { firebaseConfig } from "./firebaseConfig.js";
 import { collections, fromDocs, diffDocs } from "./sync.js";
 import { groupFromDoc } from "./group.js";
@@ -24,7 +24,10 @@ export function getFirebaseApp(){return app??=initializeApp(useEmulator ? {...fi
 export function getDb(){
   if(!db){
     // Lokal cache gör att appen öppnas direkt och fungerar utan nät; ändringar skickas när nätet är tillbaka.
-    db=initializeFirestore(getFirebaseApp(),{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
+    // Cachen delas mellan flikarna, och en av dem sköter servern åt alla med sin egen inloggning. En
+    // föräldraflik är aldrig inloggad, så /admin har en egen cache i minnet och pratar själv med servern.
+    const admin=/^\/admin(\/|$)/.test(location.pathname);
+    db=initializeFirestore(getFirebaseApp(),{localCache:admin ? memoryLocalCache() : persistentLocalCache({tabManager:persistentMultipleTabManager()})});
     if(useEmulator) connectFirestoreEmulator(db,"127.0.0.1",8080);
   }
   return db;
