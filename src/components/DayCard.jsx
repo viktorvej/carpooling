@@ -1,12 +1,12 @@
 import { ownerOf, isSecondCar } from "../schedule.js";
-import { isoDate, monday, fmt, fmtTime, trainingTime } from "../dates.js";
+import { isoDate, monday, fmt, fmtTime } from "../dates.js";
 import { now } from "../clock.js";
 import AnswerButtons from "./AnswerButtons.jsx";
 
 export default function DayCard({x,calc,me,onEdit,onAnswer,hideWeekBadge=false}){
   const currentStart=isoDate(monday(now())); const currentEnd=isoDate(new Date(monday(now()).getFullYear(),monday(now()).getMonth(),monday(now()).getDate()+6));
   const past=calc.result[x.date].done, current=x.date>=currentStart&&x.date<=currentEnd;
-  const time=trainingTime(x.day);
+  const time=x.start&&{start:x.start,end:x.end};
   const day=calc.result[x.date];
   // Obekräftade förare och barn som inte svarat markeras bara inom svarsfönstret, så att det inte blir brus.
   const soon=day.soon;

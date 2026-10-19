@@ -1,18 +1,26 @@
-import { girls, attendanceDefaults, driveDefaults, dayNames } from "./data.js";
+import { dayName } from "./dates.js";
 import { key, DEFAULT_SEATS } from "./schedule.js";
 
 // Översätter mellan appens state och databasens dokument, så att varje ändring bara
-// skriver de dokument som berörs:
+// skriver de dokument som berörs (under gruppens dokument, se firestoreState.js):
 //   families/{namn}      {attendance, drive, seats, confirmedAt?}
 //   days/{datum}         {attendanceOverride?: {barn: true|false}, answers?: {barn: true|false}, history?}
 //   trips/{datum|dit}    {manual?, seatOverride?: {namn: platser}, carOverride?: {barn: förare}, confirmed?, declined?, locked?}
 export const collections=["families","days","trips"];
 
-export function emptyState(){
+// Standard för en familj som inte fyllt i något: med på alla träningar men kör inte, så att ingen
+// planeras in som förare innan föräldern gått igenom guiden.
+const defaultAttendance=group=>Object.fromEntries(group.days.map(d=>[d,"J"]));
+const defaultDrive=group=>Object.fromEntries(group.days.map(d=>[d,{dit:"N",hem:"N"}]));
+
+// group: gruppens inställningar (se group.js). Ligger med i state så att beräkningarna vet vilka barn som finns.
+export function emptyState(group){
+  const all=f=>Object.fromEntries(group.children.map(c=>[c,f()]));
   return {
-    attendance: attendanceDefaults,
-    drive: driveDefaults,
-    seats: Object.fromEntries(girls.map(g=>[g,DEFAULT_SEATS])),
+    group,
+    attendance: all(()=>defaultAttendance(group)),
+    drive: all(()=>defaultDrive(group)),
+    seats: all(()=>DEFAULT_SEATS),
     seatOverride: {}, manual: {}, attendanceOverride: {}, carOverride: {}, history: {},
     // {namn: datum} när föräldern själv senast bekräftade familjens inställningar.
     confirmed: {},
@@ -26,13 +34,13 @@ export function emptyState(){
 }
 
 // Äldre data sparade närvaron per datum som en lista över deltagare; nu {barn: true|false}.
-export function normalizeAttendanceOverride(v){
-  return Array.isArray(v) ? Object.fromEntries(girls.map(g=>[g,v.includes(g)])) : v;
+export function normalizeAttendanceOverride(v,children){
+  return Array.isArray(v) ? Object.fromEntries(children.map(g=>[g,v.includes(g)])) : v;
 }
 
 export function toDocs(state){
   const docs={families:{},days:{},trips:{}};
-  for(const g of girls){
+  for(const g of state.group.children){
     docs.families[g]={attendance:state.attendance[g],drive:state.drive[g],seats:state.seats[g]};
     if(state.confirmed[g]) docs.families[g].confirmedAt=state.confirmed[g];
   }
@@ -53,21 +61,22 @@ export function toDocs(state){
   return docs;
 }
 
-// Familjer utan dokument får standardvärdena, så appen fungerar även innan någon sparat något.
-export function fromDocs(docs){
-  const s=emptyState();
+// Familjer utan dokument får standardvärdena, så appen fungerar även innan någon sparat något. En träningsdag
+// som lagts till efter att familjen sparat får standardvärdet; borttagna dagar ligger kvar men används inte.
+export function fromDocs(docs,group){
+  const s=emptyState(group);
   for(const [g,f] of Object.entries(docs.families||{})){
-    if(!girls.includes(g)) continue;
-    s.attendance={...s.attendance,[g]:f.attendance}; s.drive={...s.drive,[g]:f.drive}; s.seats={...s.seats,[g]:f.seats};
+    if(!group.children.includes(g)) continue;
+    s.attendance[g]={...s.attendance[g],...f.attendance}; s.drive[g]={...s.drive[g],...f.drive}; s.seats[g]=f.seats;
     if(f.confirmedAt) s.confirmed[g]=f.confirmedAt;
   }
   for(const [d,v] of Object.entries(docs.days||{})){
-    const override=v.attendanceOverride ? {...normalizeAttendanceOverride(v.attendanceOverride)} : {};
+    const override=v.attendanceOverride ? {...normalizeAttendanceOverride(v.attendanceOverride,group.children)} : {};
     const answers={...v.answers};
     // Äldre data hade "Ibland"-familjernas svar bland ändringarna; flytta dem till svaren.
     if(!v.answers){
-      const dayName=dayNames[new Date(d+"T00:00:00").getDay()];
-      for(const g of Object.keys(override)) if(s.attendance[g]?.[dayName]==="?"){answers[g]=override[g]; delete override[g];}
+      const day=dayName(d);
+      for(const g of Object.keys(override)) if(s.attendance[g]?.[day]==="?"){answers[g]=override[g]; delete override[g];}
     }
     if(Object.keys(override).length) s.attendanceOverride[d]=override;
     if(Object.keys(answers).length) s.answers[d]=answers;

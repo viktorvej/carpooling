@@ -1,62 +1,43 @@
-import { useEffect, useMemo, useState } from "react";
-import { isoDate, seasonDates, isDone, lockedUntil } from "./dates.js";
-import { dayNames, girls } from "./data.js";
-import { now, mockToday } from "./clock.js";
+import { useEffect, useState } from "react";
+import { dayName } from "./dates.js";
+import { mockToday } from "./clock.js";
 import { isPreview } from "./env.js";
-import { key, clampSeats, calculate, withAttendance, answerAttendance, answerDrive, ownerOf, withLocks } from "./schedule.js";
-import { useAppState, useDeviceValue } from "./storage.js";
+import { key, withAttendance, answerAttendance, answerDrive, ownerOf } from "./schedule.js";
+import { useDeviceValue, rememberGroup } from "./storage.js";
+import { useGroupConfig } from "./firestoreState.js";
+import { GroupContext, groupPath } from "./group.js";
+import { useGroupData } from "./useGroupData.js";
 import { useTab } from "./useTab.js";
 import Onboarding from "./components/Onboarding.jsx";
-import AdminSection from "./components/AdminSection.jsx";
 import HomeSection from "./components/HomeSection.jsx";
 import ScheduleSection from "./components/ScheduleSection.jsx";
 import BalanceSection from "./components/BalanceSection.jsx";
 import SettingsSection from "./components/SettingsSection.jsx";
 import EditModal from "./components/EditModal.jsx";
+import { NotFound, useTheme } from "./components/Page.jsx";
 
-export default function App(){
-  const [state,setState,status]=useAppState();
-  const [tab,setTab]=useTab();
+// En grupp (/g/{id}): hämtar gruppens inställningar och visar sedan appen för den gruppen.
+export default function App({id}){
+  const {group,status,error}=useGroupConfig(id);
+  useEffect(()=>{
+    if(!group) return;
+    rememberGroup(group.id,group.name);
+    document.title=group.name;
+    document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content",group.name);
+  },[group]);
+  if(status==="missing") return <NotFound/>;
+  if(!group) return <div className="loading">{error ? <p className="loading-error">{error}</p> : "Hämtar gruppen…"}</div>;
+  return <GroupContext.Provider value={group}><GroupApp group={group}/></GroupContext.Provider>;
+}
+
+function GroupApp({group}){
+  const {state,setState,status,season,calc,family}=useGroupData(group);
+  const [tab,setTab]=useTab(groupPath(group.id));
   const [edit,setEdit]=useState(null);
-  const [storedMe,setMe]=useDeviceValue("me");
-  const me=girls.includes(storedMe)?storedMe:null;
+  const [storedMe,setMe]=useDeviceValue("me",group.id);
+  const me=group.children.includes(storedMe)?storedMe:null;
   const [onboarding,setOnboarding]=useState(false);
-  const [admin,setAdmin]=useDeviceValue("admin");
-  // "light" eller "dark" tvingar ett tema; utan värde följer appen enhetens inställning.
-  const [theme,setTheme]=useDeviceValue("theme");
-  useEffect(()=>{
-    if(theme) document.documentElement.dataset.theme=theme; else delete document.documentElement.dataset.theme;
-  },[theme]);
-  const season=useMemo(seasonDates,[]);
-  // Klockan tickar varje minut så att en träning flyttas till historiken även om appen står öppen.
-  // Beräkningen görs bara om när datumet eller antalet genomförda träningar ändras.
-  const [,setTick]=useState(0);
-  useEffect(()=>{const id=setInterval(()=>setTick(t=>t+1),60e3); return ()=>clearInterval(id);},[]);
-  const current=now(), todayIso=isoDate(current);
-  const doneCount=season.filter(x=>isDone(x,current)).length;
-  const calc=useMemo(()=>calculate(state,season,now()),[state,season,todayIso,doneCount]);
-
-  // Frys genomförda träningar så att senare ändringar i inställningarna inte skriver om historiken.
-  useEffect(()=>{
-    if(!status.canFreeze) return;
-    const toFreeze=season.filter(x=>calc.result[x.date].done && !state.history[x.date]);
-    if(!toFreeze.length) return;
-    const frozen=Object.fromEntries(toFreeze.map(x=>{const r=calc.result[x.date]; return [x.date,{attending:r.attending,dit:{drivers:r.dit.drivers},hem:{drivers:r.hem.drivers}}]}));
-    setState(s=>({...s,history:{...frozen,...s.history}}));
-  },[calc,season,state.history,setState,status.canFreeze]);
-
-  // Lås förarna för den närmaste veckan, så att resten av säsongen kan räknas om utan att de flyttas.
-  // Nya förare i en låst körning (ersättare, bekräftade) läggs till i låsningen så att de också ligger fast.
-  useEffect(()=>{
-    if(!status.canFreeze) return;
-    const until=lockedUntil(now()), trips={};
-    for(const x of season){
-      if(x.date>=until) break;
-      if(calc.result[x.date].done) continue;
-      for(const dir of ["dit","hem"]) trips[key(x.date,dir)]=calc.result[x.date][dir].drivers.map(d=>d.name);
-    }
-    setState(s=>withLocks(s,trips));
-  },[calc,season,setState,status.canFreeze]);
+  const [theme,setTheme]=useTheme();
 
   // picked: {namn: platser} för körningen, eller null för att återställa till automatisk.
   // För passerade träningar skrivs det direkt till historiken, utan automatisk påfyllning.
@@ -96,7 +77,7 @@ export default function App(){
         const keep=(obj,f)=>{const list=(obj[trip]||[]).filter(f), o={...obj}; if(list.length) o[trip]=list; else delete o[trip]; return o;};
         s={...s,driverConfirmed:keep(s.driverConfirmed,n=>n in picked),declined:keep(s.declined,n=>!(n in picked))};
       }
-      return attending ? withAttendance(s,date,dayNames[new Date(date+"T00:00:00").getDay()],attending,{reset:resetAttendance}) : s;
+      return attending ? withAttendance(s,date,dayName(date),attending,{reset:resetAttendance}) : s;
     });
   }
   // Förarens svar för en körning: "yes" (Jag kör), "no" (Kan inte köra) eller null (ångra).
@@ -105,38 +86,26 @@ export default function App(){
   function answer(date,coming){setState(s=>answerAttendance(s,date,me,coming))}
   // Svara för flera träningar på en gång: [[datum, kommer], ...]
   function answerMany(list){setState(s=>list.reduce((acc,[date,coming])=>answerAttendance(acc,date,me,coming),s))}
-  // confirm: ändringen görs av föräldern själv (guiden eller Inställningar), inte av admin.
-  const confirmed=(s,name,confirm)=>confirm ? {...s,confirmed:{...s.confirmed,[name]:isoDate(new Date())}} : s;
-  function setSeats(name,value,confirm){setState(s=>confirmed({...s,seats:{...s.seats,[name]:clampSeats(value)}},name,confirm))}
-  function setAtt(name,day,value,confirm){setState(s=>confirmed({...s,attendance:{...s.attendance,[name]:{...s.attendance[name],[day]:value}}},name,confirm))}
-  function setDrive(name,day,dir,value,confirm){setState(s=>confirmed({...s,drive:{...s.drive,[name]:{...s.drive[name],[day]:{...s.drive[name][day],[dir]:value}}}},name,confirm))}
-  function setFamily(name,{attendance,drive,seats}){
-    setState(s=>confirmed({...s,attendance:{...s.attendance,[name]:attendance},drive:{...s.drive,[name]:drive},seats:{...s.seats,[name]:clampSeats(seats)}},name,true));
-    setMe(name); setOnboarding(false);
-  }
+  function setFamily(name,settings){family.setAll(name,settings); setMe(name); setOnboarding(false);}
+  // Ett barn vars förälder redan gått igenom guiden (t.ex. på en annan enhet) behöver inte göra det igen.
+  function pickKnown(name){setMe(name); setOnboarding(false);}
 
   if(!status.ready) return <div className="loading">{status.error ? <p className="loading-error">{status.error}</p> : "Hämtar körschemat…"}</div>;
-  if(!me || onboarding) return <Onboarding state={state} me={me} onDone={setFamily} onCancel={me?()=>setOnboarding(false):null}/>;
-
-  // /admin utan upplåst admin-läge visar översikten.
-  const shown=tab==="admin"&&!admin?"home":tab;
+  if(!me || onboarding) return <Onboarding state={state} me={me} onDone={setFamily} onPickKnown={pickKnown} onCancel={me?()=>setOnboarding(false):null}/>;
 
   return <div className="app">
-    <header><div className="header-inner"><h1>🤾 Handboll – Samåkning</h1><p>Gemensamt körschema för laget</p></div></header>
+    <header><div className="header-inner"><h1>{group.name}</h1><p>Samåkning · gemensamt körschema</p></div></header>
     {status.error && <div className="error-banner">{status.error}</div>}
     {isPreview && !mockToday && <div className="test-banner">Testversion – ändringar här påverkar inte det riktiga schemat</div>}
     {mockToday && <div className="test-banner">Testläge: idag = {mockToday} · separat testdata · <a href="?">avsluta</a></div>}
     <main>
-      {shown==="home" && <HomeSection season={season} calc={calc} me={me} onEdit={setEdit} onAnswer={answer} onAnswerMany={answerMany} onDrive={answerTrip}/>}
-      {shown==="schedule" && <ScheduleSection season={season} calc={calc} me={me} onEdit={setEdit} onAnswer={answer}/>}
-      {shown==="balance" && <BalanceSection calc={calc}/>}
-      {shown==="settings" &&<SettingsSection state={state} me={me} onChangeMe={()=>setOnboarding(true)} onConfirm={()=>setState(s=>confirmed(s,me,true))} admin={!!admin} setAdmin={setAdmin} theme={theme} setTheme={setTheme} setAtt={setAtt} setDrive={setDrive} setSeats={setSeats} />}
-      {shown==="admin" && <AdminSection state={state} calc={calc} season={season} setAtt={setAtt} setDrive={setDrive} setSeats={setSeats} />}
+      {tab==="home" && <HomeSection season={season} calc={calc} me={me} onEdit={setEdit} onAnswer={answer} onAnswerMany={answerMany} onDrive={answerTrip}/>}
+      {tab==="schedule" && <ScheduleSection season={season} calc={calc} me={me} onEdit={setEdit} onAnswer={answer}/>}
+      {tab==="balance" && <BalanceSection calc={calc}/>}
+      {tab==="settings" &&<SettingsSection state={state} me={me} onChangeMe={()=>setOnboarding(true)} onConfirm={()=>family.confirm(me)} theme={theme} setTheme={setTheme} setAtt={family.setAtt} setDrive={family.setDrive} setSeats={family.setSeats} />}
     </main>
     <nav>{[
-      ["home","🏠","Översikt"],["schedule","🚗","Körschema"],["balance","⚖️","Körsaldo"],["settings","⚙️","Inställningar"],
-      ...(admin?[["admin","🛠️","Admin"]]:[])
-    ].map(([id,icon,label])=><button key={id} className={shown===id?"active":""} onClick={()=>setTab(id)}><span>{icon}</span>{label}</button>)}</nav>
+      ["home","🏠","Översikt"],["schedule","🚗","Körschema"],["balance","⚖️","Körsaldo"],["settings","⚙️","Inställningar"]].map(([id,icon,label])=><button key={id} className={tab===id?"active":""} onClick={()=>setTab(id)}><span>{icon}</span>{label}</button>)}</nav>
     {edit && <EditModal edit={edit} calc={calc} state={state} onSave={setTrip} onClose={()=>setEdit(null)}/>}
   </div>
 }

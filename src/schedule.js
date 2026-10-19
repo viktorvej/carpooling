@@ -1,4 +1,3 @@
-import { girls, neighbours } from "./data.js";
 import { isoDate, isDone } from "./dates.js";
 
 export function key(...parts){return parts.join("|")}
@@ -26,18 +25,17 @@ export const ANSWER_WINDOW_DAYS=3;
 const planned=(state,g,day)=>state.attendance[g][day]!=="N";
 const maybe=(state,g,day)=>state.attendance[g][day]==="?";
 
-export function defaultAttending(state,day){return girls.filter(g=>planned(state,g,day))}
-
 export function dayAttendance(state,date,day){
   const o=state.attendanceOverride[date]||{}, a=state.answers[date]||{};
-  const attending=girls.filter(g=>o[g] ?? a[g] ?? planned(state,g,day));
+  const children=state.group.children;
+  const attending=children.filter(g=>o[g] ?? a[g] ?? planned(state,g,day));
   return {
     attending,
     answered:a,
-    maybe:girls.filter(g=>maybe(state,g,day)),
+    maybe:children.filter(g=>maybe(state,g,day)),
     unconfirmed:attending.filter(g=>a[g]===undefined && o[g]===undefined),
     // "Ibland"-familjer som inte kommer är ett förväntat svar och räknas inte som ändrad närvaro.
-    changed:girls.some(g=>!maybe(state,g,day) && attending.includes(g)!==planned(state,g,day)),
+    changed:children.some(g=>!maybe(state,g,day) && attending.includes(g)!==planned(state,g,day)),
   };
 }
 
@@ -55,7 +53,7 @@ const setDate=(obj,date,o)=>{const all={...obj}; if(Object.keys(o).length) all[d
 // får ett värde. reset (Automatisk) tar bort alla ändringar men rör inte familjernas svar.
 export function withAttendance(state,date,day,attending,{reset=false}={}){
   const prev=state.attendanceOverride[date]||{}, a=state.answers[date]||{}, o={};
-  if(!reset) for(const g of girls){
+  if(!reset) for(const g of state.group.children){
     const base=a[g] ?? planned(state,g,day);
     const now=attending.includes(g), current=prev[g] ?? base;
     const value=now!==current ? now : prev[g];
@@ -73,7 +71,7 @@ export function answerAttendance(state,date,name,coming){
 
 // Placerar barnen i bilarna:
 //   1. förarens eget barn i egen bil (kan flyttas manuellt)
-//   2. grannarna (neighbours): när en av dem kör och alla grannar som är med får plats i bilen
+//   2. grannarna (neighbours, se group.js): när en av dem kör och alla grannar som är med får plats i bilen
 //      åker de i den bilen. Går före allt annat utom förarnas egna barn och manuella flyttar.
 //   3. grupper som ska hålla ihop (groups: [{driver, kids}], t.ex. bilarna dit): alla sätt att fördela
 //      grupperna på bilarna provas och det som håller ihop flest barn väljs; vid lika hellre samma
@@ -83,7 +81,7 @@ export function answerAttendance(state,date,name,coming){
 //      vid lika i bilen med flest lediga platser.
 // Manuella flyttar (overrides: {barn: förare}) läggs sedan ovanpå, så att bara det flyttade barnet
 // byter bil och de andra stannar där de placerades.
-export function assignCars(drivers, attending, overrides={}, groups=[], together=()=>0){
+export function assignCars(drivers, attending, overrides={}, groups=[], together=()=>0, neighbours=[]){
   const cars=drivers.map(d=>({name:d.name,seats:d.seats,kids:[]}));
   const byName=Object.fromEntries(cars.map(c=>[c.name,c]));
   const hasRoom=c=>c.kids.length<c.seats;
@@ -170,12 +168,12 @@ export function withLocks(state,trips){
 
 // now (Date): träningar som är genomförda (isDone) räknas in i "soFar" och används från historiken.
 export function calculate(state, dates, now, dirWeight=DIR_BALANCE_WEIGHT){
-  const today=isoDate(now);
-  const drives=Object.fromEntries(girls.map(g=>[g,0]));
-  const dirDrives=Object.fromEntries(girls.map(g=>[g,{dit:0,hem:0}]));
-  const attends=Object.fromEntries(girls.map(g=>[g,0]));
+  const today=isoDate(now), children=state.group.children;
+  const drives=Object.fromEntries(children.map(g=>[g,0]));
+  const dirDrives=Object.fromEntries(children.map(g=>[g,{dit:0,hem:0}]));
+  const attends=Object.fromEntries(children.map(g=>[g,0]));
   // rides[förare][barn]: hur många gånger barnet åkt med föraren hittills under säsongen.
-  const rides=Object.fromEntries(girls.map(d=>[d,Object.fromEntries(girls.map(k=>[k,0]))]));
+  const rides=Object.fromEntries(children.map(d=>[d,Object.fromEntries(children.map(k=>[k,0]))]));
   const result={};
   let soFar=null;
   for(const x of dates){
@@ -185,7 +183,8 @@ export function calculate(state, dates, now, dirWeight=DIR_BALANCE_WEIGHT){
     // (Bara genomförda, så att testläget med ett tidigare ?idag-datum inte låser "framtida" träningar.)
     const frozen=done && state.history[x.date];
     const planned=frozen ? null : dayAttendance(state,x.date,x.day);
-    const attending=frozen ? frozen.attending : planned.attending;
+    // Barn som tagits bort ur gruppen kan finnas kvar i historiken; de räknas inte.
+    const attending=frozen ? frozen.attending.filter(g=>children.includes(g)) : planned.attending;
     for(const g of attending) attends[g]++;
     const attendanceChanged=frozen ? !!frozen.attendanceEdited : planned.changed;
     const daysUntil=Math.round((new Date(x.date+"T00:00:00")-new Date(today+"T00:00:00"))/864e5);
@@ -204,7 +203,7 @@ export function calculate(state, dates, now, dirWeight=DIR_BALANCE_WEIGHT){
       const lock=state.locked[trip];
       if(frozen){
         drivers=frozen[dir].drivers;
-        for(const d of drivers){drives[ownerOf(d.name)]++; dirDrives[ownerOf(d.name)][dir]++;}
+        for(const d of drivers) if(children.includes(ownerOf(d.name))){drives[ownerOf(d.name)]++; dirDrives[ownerOf(d.name)][dir]++;}
       }else{
         const eligible=attending.filter(g=>state.drive[g][x.day][dir]==="J" && !declined.includes(g));
         drivers=[]; let capacity=0;
@@ -230,7 +229,7 @@ export function calculate(state, dates, now, dirWeight=DIR_BALANCE_WEIGHT){
         while(capacity<needed){
           const candidates=eligible.filter(g=>!drivers.some(d=>d.name===g));
           if(!candidates.length) break;
-          candidates.sort((a,b)=>score(a)-score(b) || girls.indexOf(a)-girls.indexOf(b));
+          candidates.sort((a,b)=>score(a)-score(b) || children.indexOf(a)-children.indexOf(b));
           add(candidates[0],false);
         }
         // Ta bort automatiskt valda förare som inte behövs (t.ex. när en senare vald bil har många platser).
@@ -244,9 +243,13 @@ export function calculate(state, dates, now, dirWeight=DIR_BALANCE_WEIGHT){
       const capacity=drivers.reduce((a,d)=>a+d.seats,0);
       // Hem: barnen som åkte i samma bil dit hålls ihop så långt det går, oavsett vem som kör.
       const groups=dir==="hem" ? result[x.date].dit.cars.map(c=>({driver:c.name,kids:c.kids})) : [];
-      const placed=assignCars(drivers,attending,state.carOverride[key(x.date,dir)],groups,(d,k)=>rides[ownerOf(d)]?.[k]??0);
+      // Hur många gånger barnen åkt med förarna före den här körningen. Sparas i resultatet tillsammans med
+      // groups, så att Ändra placerar barnen precis som här (annars flyttas barnen man inte rört när man sparar).
+      const before=Object.fromEntries(Object.entries(rides).map(([d,m])=>[d,{...m}]));
+      const together=(d,k)=>before[ownerOf(d)]?.[k]??0;
+      const placed=assignCars(drivers,attending,state.carOverride[key(x.date,dir)],groups,together,state.group.neighbours);
       for(const c of placed.cars) for(const k of c.kids) if(k!==ownerOf(c.name) && rides[ownerOf(c.name)]) rides[ownerOf(c.name)][k]++;
-      result[x.date][dir]={drivers,needed,capacity,declined,...placed};
+      result[x.date][dir]={drivers,needed,capacity,declined,groups,together,...placed};
     }
   }
   soFar??={drives:{...drives},attends:{...attends}};
