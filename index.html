@@ -4,7 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#212529" />
-    <title>Handboll – Samåkning</title>
+    <!-- Manifestet saknar start_url, så en ikon på hemskärmen öppnar sidan den sparades från: en ikon per grupp. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Namnet under ikonen på iPhone; sätts till gruppens namn när gruppen laddats. -->
+    <meta name="apple-mobile-web-app-title" content="Samåkning" />
+    <title>Samåkning</title>
     <script>
       // Sätt valt tema innan appen laddats, så att sidan inte blinkar i fel tema.
       try{var t=localStorage.getItem("carpooling-theme"+(/[?&]idag=/.test(location.search)?"-test":""));if(t)document.documentElement.dataset.theme=t}catch(e){}

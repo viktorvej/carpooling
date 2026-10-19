@@ -1,8 +1,9 @@
-import { isoDate, fmt, fmtTime, trainingTime } from "../dates.js";
+import { isoDate, fmt, fmtTime } from "../dates.js";
 import { now } from "../clock.js";
 import { answerState, SECOND_CAR, driverLabel } from "../schedule.js";
 import DayCard from "./DayCard.jsx";
 import AnswerButtons from "./AnswerButtons.jsx";
+import InstallTip from "./InstallTip.jsx";
 
 const dirLabel={dit:"🚗 Dit",hem:"🏠 Hem"};
 
@@ -37,7 +38,7 @@ export default function HomeSection({season,calc,me,onEdit,onAnswer,onAnswerMany
   const today=isoDate(now());
   const upcoming=season.filter(x=>!calc.result[x.date].done);
   const next=upcoming[0];
-  if(!next) return <div className="hero"><h2>Säsongen är slut</h2><p>Det finns inga fler träningar inlagda.</p></div>;
+  if(!next) return <><div className="hero"><h2>Säsongen är slut</h2><p>Det finns inga fler träningar inlagda.</p></div><InstallTip/></>;
   const day=calc.result[next.date];
   const attending=day.attending.includes(me), {answered}=answerState(day,me);
   const ask=!answered && (day.soon || day.maybe.includes(me));
@@ -49,7 +50,7 @@ export default function HomeSection({season,calc,me,onEdit,onAnswer,onAnswerMany
 
   return <div>
     <div className="my-summary">
-      <div className="my-when">{whenLabel(next.date,today)} · {fmt(next.date)}{trainingTime(next.day)&&` · ${fmtTime(trainingTime(next.day).start)}–${fmtTime(trainingTime(next.day).end)}`}</div>
+      <div className="my-when">{whenLabel(next.date,today)} · {fmt(next.date)}{next.start&&` · ${fmtTime(next.start)}–${fmtTime(next.end)}`}</div>
       <div className={"my-question"+(ask?" open":"")}>
         {ask && <div>❓ {day.maybe.includes(me)?<>{me} står på <b>Ibland</b>. Kommer ni?</>:<>Kommer {me}? Svara så att föraren vet.</>}</div>}
         <AnswerButtons day={day} me={me} className="my-answers" onAnswer={v=>onAnswer(next.date,v)}/>
@@ -70,6 +71,7 @@ export default function HomeSection({season,calc,me,onEdit,onAnswer,onAnswerMany
       })}
     </div>
     <DayCard x={next} calc={calc} me={me} onEdit={onEdit} hideWeekBadge/>
+    <InstallTip/>
     {week.length>0 && <>
       <h2 className="section-title">Kommer {me} den närmaste veckan?</h2>
       <div className="card week-answers">

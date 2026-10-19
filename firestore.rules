@@ -1,25 +1,65 @@
 rules_version = '2';
 
-// Ingen inloggning ännu: alla som har appen kan läsa och skriva lagets data.
-// Reglerna begränsar bara vilka samlingar som finns och att dokumenten ser rimliga ut.
+// Föräldrarna loggar inte in. En grupp nås via sitt hemliga, slumpade id (länken /g/{id}): den som känner till
+// id:t kan läsa och skriva gruppens data, men ingen kan lista grupperna. Bara admin loggar in (Google), och
+// bara admin kan skapa grupper och ändra en grupps inställningar.
+//
+//   {root}/{grupp}                         inställningar (se src/group.js)
+//   {root}/{grupp}/families|days|trips/..  data (se src/sync.js)
+// root är teams på den riktiga adressen, teams_dev/teams_preview/teams_test i testmiljöerna (se firestoreState.js).
+// Den gamla appen (före grupper) hade ett enda lag i teams/main. Det ligger kvar som säkerhetskopia efter
+// flytten (se src/legacy.js) och ryms i samma regler.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /teams/{team}/families/{name} {
-      allow read: if true;
-      allow write: if request.resource == null
-        || (request.resource.data.keys().hasOnly(['attendance', 'drive', 'seats', 'confirmedAt'])
-            && request.resource.data.seats is int
-            && request.resource.data.seats >= 1 && request.resource.data.seats <= 6);
+    function roots() { return ['teams', 'teams_dev', 'teams_preview', 'teams_test']; }
+    function signedIn() { return request.auth != null; }
+    // Får skapa grupper. Övriga admins läggs till i gruppens admins-lista.
+    function superAdmin() {
+      return signedIn() && request.auth.token.email == 'viktorvej@gmail.com' && request.auth.token.email_verified == true;
     }
-    match /teams/{team}/days/{date} {
-      allow read: if true;
-      allow write: if request.resource == null
-        || request.resource.data.keys().hasOnly(['attendanceOverride', 'answers', 'history']);
+    function isAdmin(group) { return signedIn() && request.auth.uid in group.admins; }
+    function validGroup(g) {
+      return g.keys().hasOnly(['name', 'children', 'neighbours', 'trainings', 'seasonStart', 'seasonEnd', 'admins', 'migratedFrom'])
+        && g.keys().hasAll(['name', 'children', 'neighbours', 'trainings', 'seasonStart', 'seasonEnd', 'admins'])
+        && g.name is string && g.name.size() >= 1 && g.name.size() <= 60
+        && g.children is list && g.children.size() >= 1 && g.children.size() <= 40
+        && g.neighbours is list && g.neighbours.size() <= 40
+        && g.trainings is map && g.trainings.size() >= 1 && g.trainings.size() <= 7
+        && g.seasonStart is string && g.seasonEnd is string
+        && g.admins is list && request.auth.uid in g.admins
+        && (!('migratedFrom' in g) || g.migratedFrom is string);
     }
-    match /teams/{team}/trips/{trip} {
-      allow read: if true;
-      allow write: if request.resource == null
-        || request.resource.data.keys().hasOnly(['manual', 'seatOverride', 'carOverride', 'confirmed', 'declined', 'locked']);
+
+    match /{root}/{team} {
+      allow get: if root in roots();
+      allow list: if root in roots() && signedIn() && request.auth.uid in resource.data.admins;
+      allow create: if root in roots() && superAdmin() && validGroup(request.resource.data);
+      allow update: if root in roots() && isAdmin(resource.data) && validGroup(request.resource.data);
+      allow delete: if root in roots() && isAdmin(resource.data);
+
+      // Datan kontrolleras bara till formatet. Att gruppen finns kontrolleras inte: get()/exists() räknas mot
+      // gränsen för dokumentanrop per batch (20) och skulle neka större batcher, och den som har länken kan
+      // ändå skriva i gruppen. I testmiljöerna används samma id som den riktiga gruppen (se useGroupConfig).
+      match /families/{name} {
+        allow read: if root in roots();
+        allow delete: if root in roots();
+        allow create, update: if root in roots()
+          && request.resource.data.keys().hasOnly(['attendance', 'drive', 'seats', 'confirmedAt'])
+          && request.resource.data.seats is int
+          && request.resource.data.seats >= 1 && request.resource.data.seats <= 6;
+      }
+      match /days/{date} {
+        allow read: if root in roots();
+        allow delete: if root in roots();
+        allow create, update: if root in roots()
+          && request.resource.data.keys().hasOnly(['attendanceOverride', 'answers', 'history']);
+      }
+      match /trips/{trip} {
+        allow read: if root in roots();
+        allow delete: if root in roots();
+        allow create, update: if root in roots()
+          && request.resource.data.keys().hasOnly(['manual', 'seatOverride', 'carOverride', 'confirmed', 'declined', 'locked']);
+      }
     }
   }
 }

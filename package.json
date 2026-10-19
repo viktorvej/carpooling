@@ -5,13 +5,17 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
+    "dev:emulator": "vite --host --mode emulator",
+    "emulators": "npx firebase-tools emulators:start --only auth,firestore --project demo-carpooling",
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "vite build && npx firebase-tools deploy --only hosting",
+    "deploy:rules": "npx firebase-tools deploy --only firestore:rules",
     "deploy:test": "vite build && npx firebase-tools hosting:channel:deploy test --expires 30d"
   },
   "dependencies": {
     "firebase": "^12.19.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
