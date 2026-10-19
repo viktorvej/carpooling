@@ -218,6 +218,15 @@ export function calculate(state, dates, now, dirWeight=DIR_BALANCE_WEIGHT){
           if(drivers.some(d=>d.name===g) || declined.includes(ownerOf(g)) || !attending.includes(ownerOf(g))) continue;
           add(g,false); fromLock.add(g);
         }
+        // Grupper där man stannar kvar under träningen (sameDriver, se group.js): den som kör dit kör i första
+        // hand även hem, om familjen kan köra hem och inte sagt nej. Räknas som låst vid borttagning nedan,
+        // så att en nyvald förare tas bort före dem.
+        if(dir==="hem" && state.group.sameDriver) for(const d of result[x.date].dit.drivers){
+          const g=d.name;
+          if(capacity>=needed) break;
+          if(isSecondCar(g) || drivers.some(o=>o.name===g) || !eligible.includes(g)) continue;
+          add(g,false); fromLock.add(g);
+        }
         // Turordning: minst körningar per deltagen träning först. Den som redan kört fler åt det här
         // hållet än åt andra hållet (och kan köra båda) får lägre prioritet, så att dit/hem fördelas jämnt.
         const score=g=>{

@@ -7,6 +7,7 @@ import { weekdays } from "./dates.js";
 //   neighbours    barn som bor nära varandra och helst åker i samma bil (se assignCars)
 //   trainings     {veckodag: {start, end, from?}}; from = första datum när dagen lagts till under säsongen
 //   seasonStart/seasonEnd  "ÅÅÅÅ-MM-DD"
+//   sameDriver    den som kör dit kör i första hand även hem (man stannar kvar under träningen)
 //   admins        uid för de inloggade som får ändra gruppen
 //   migratedFrom  (bara handbollsgruppen) laget i den gamla appen som gruppen flyttades från, se legacy.js
 // Gruppens id är hemligt och slumpat: den som har länken (/g/{id}) kommer åt gruppen, utan konto.
@@ -18,12 +19,12 @@ export const trainingDays=trainings=>weekdays.filter(d=>trainings[d]);
 // id, days (träningsdagarna i veckoordning) och fromMain läggs till här och sparas inte.
 export function groupFromDoc(id,data,{fromMain=false}={}){
   return {id,name:data.name,children:data.children,neighbours:data.neighbours||[],trainings:data.trainings,
-    seasonStart:data.seasonStart,seasonEnd:data.seasonEnd,admins:data.admins||[],
+    seasonStart:data.seasonStart,seasonEnd:data.seasonEnd,sameDriver:!!data.sameDriver,admins:data.admins||[],
     ...(data.migratedFrom?{migratedFrom:data.migratedFrom}:{}),fromMain,days:trainingDays(data.trainings)};
 }
 export function groupToDoc(g){
-  const {name,children,neighbours,trainings,seasonStart,seasonEnd,admins,migratedFrom}=g;
-  return {name,children,neighbours,trainings,seasonStart,seasonEnd,admins,...(migratedFrom?{migratedFrom}:{})};
+  const {name,children,neighbours,trainings,seasonStart,seasonEnd,sameDriver,admins,migratedFrom}=g;
+  return {name,children,neighbours,trainings,seasonStart,seasonEnd,sameDriver:!!sameDriver,admins,...(migratedFrom?{migratedFrom}:{})};
 }
 
 // 14 tecken utan förväxlingsbara tecken (0/O, 1/l/I): ungefär 80 bitar, går inte att gissa.

@@ -7,7 +7,7 @@ const shortDay=day=>day.slice(0,3);
 function defaultSeasonEnd(){const d=now(); return `${d.getFullYear()+(d.getMonth()>=5?1:0)}-05-31`}
 
 // Formulär för en grupps inställningar (se group.js), både för en ny grupp och för att ändra en befintlig.
-// onSave({name, children, neighbours, trainings, seasonStart, seasonEnd}) ska returnera ett promise.
+// onSave({name, children, neighbours, trainings, seasonStart, seasonEnd, sameDriver}) ska returnera ett promise.
 export default function GroupEditor({initial,onSave,onCancel,saveLabel="Spara"}){
   const today=isoDate(now());
   const [name,setName]=useState(initial?.name??"");
@@ -16,6 +16,7 @@ export default function GroupEditor({initial,onSave,onCancel,saveLabel="Spara"})
   const [trainings,setTrainings]=useState(initial?.trainings??{});
   const [seasonStart,setSeasonStart]=useState(initial?.seasonStart??today);
   const [seasonEnd,setSeasonEnd]=useState(initial?.seasonEnd??defaultSeasonEnd());
+  const [sameDriver,setSameDriver]=useState(!!initial?.sameDriver);
   const [newChild,setNewChild]=useState("");
   const [error,setError]=useState(null);
   const [saving,setSaving]=useState(false);
@@ -60,7 +61,7 @@ export default function GroupEditor({initial,onSave,onCancel,saveLabel="Spara"})
     const p=problem();
     if(p) return setError(p);
     setSaving(true); setError(null);
-    try{await onSave({name:name.trim(),children,neighbours:neighbours.filter(n=>children.includes(n)),trainings,seasonStart,seasonEnd});}
+    try{await onSave({name:name.trim(),children,neighbours:neighbours.filter(n=>children.includes(n)),trainings,seasonStart,seasonEnd,sameDriver});}
     catch(e){setError("Kunde inte spara ("+e.message+")");}
     finally{setSaving(false);}
   }
@@ -87,6 +88,9 @@ export default function GroupEditor({initial,onSave,onCancel,saveLabel="Spara"})
         {t && <><input type="time" value={t.start} onChange={e=>setTime(day,"start",e.target.value)} aria-label={day+" start"}/>–<input type="time" value={t.end} onChange={e=>setTime(day,"end",e.target.value)} aria-label={day+" slut"}/></>}
       </div>;})}</div>
     </div>
+
+    <label className="toggle same-driver"><input type="checkbox" checked={sameDriver} onChange={e=>setSameDriver(e.target.checked)}/><span className="switch"/>
+      <span><b>Samma förare dit och hem</b><small className="muted">Den som kör dit kör i första hand även hem, t.ex. när man stannar kvar under träningen. Kan föraren inte köra hem väljs någon annan.</small></span></label>
 
     <div className="field"><span>Säsong</span>
       <div className="season-row"><input type="date" value={seasonStart} onChange={e=>setSeasonStart(e.target.value)} aria-label="Säsongen börjar"/>–<input type="date" value={seasonEnd} onChange={e=>setSeasonEnd(e.target.value)} aria-label="Säsongen slutar"/></div>
