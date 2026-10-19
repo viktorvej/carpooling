@@ -33,7 +33,9 @@ service cloud.firestore {
 
     match /{root}/{team} {
       allow get: if root in roots();
-      allow list: if root in roots() && signedIn() && request.auth.uid in resource.data.admins;
+      // En fråga måste kunna godkännas i förväg, utan att läsa dokumenten. Villkoret på admins går inte att
+      // bevisa för frågan i /admin och nekas därför; superAdmin beror bara på inloggningen och fungerar.
+      allow list: if root in roots() && (superAdmin() || (signedIn() && request.auth.uid in resource.data.admins));
       allow create: if root in roots() && superAdmin() && validGroup(request.resource.data);
       allow update: if root in roots() && isAdmin(resource.data) && validGroup(request.resource.data);
       allow delete: if root in roots() && isAdmin(resource.data);
