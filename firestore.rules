@@ -19,7 +19,7 @@ service cloud.firestore {
     }
     function isAdmin(group) { return signedIn() && request.auth.uid in group.admins; }
     function validGroup(g) {
-      return g.keys().hasOnly(['name', 'children', 'neighbours', 'trainings', 'seasonStart', 'seasonEnd', 'admins', 'migratedFrom'])
+      return g.keys().hasOnly(['name', 'children', 'neighbours', 'trainings', 'seasonStart', 'seasonEnd', 'sameDriver', 'admins', 'migratedFrom'])
         && g.keys().hasAll(['name', 'children', 'neighbours', 'trainings', 'seasonStart', 'seasonEnd', 'admins'])
         && g.name is string && g.name.size() >= 1 && g.name.size() <= 60
         && g.children is list && g.children.size() >= 1 && g.children.size() <= 40
@@ -27,6 +27,7 @@ service cloud.firestore {
         && g.trainings is map && g.trainings.size() >= 1 && g.trainings.size() <= 7
         && g.seasonStart is string && g.seasonEnd is string
         && g.admins is list && request.auth.uid in g.admins
+        && (!('sameDriver' in g) || g.sameDriver is bool)
         && (!('migratedFrom' in g) || g.migratedFrom is string);
     }
 
