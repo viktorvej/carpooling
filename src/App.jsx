@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { dayName } from "./dates.js";
 import { mockToday } from "./clock.js";
 import { isPreview } from "./env.js";
-import { key, withAttendance, answerAttendance, answerDrive, ownerOf } from "./schedule.js";
+import { key, withAttendance, answerAttendance, answerDrive, withCancelled, ownerOf } from "./schedule.js";
 import { useDeviceValue, rememberGroup } from "./storage.js";
 import { useGroupConfig } from "./firestoreState.js";
 import { GroupContext, groupPath } from "./group.js";
@@ -80,6 +80,7 @@ function GroupApp({group}){
       return attending ? withAttendance(s,date,dayName(date),attending,{reset:resetAttendance}) : s;
     });
   }
+  function setCancelled(date,cancelled){setState(s=>withCancelled(s,date,cancelled))}
   // Förarens svar för en körning: "yes" (Jag kör), "no" (Kan inte köra) eller null (ångra).
   function answerTrip(date,dir,ans){setState(s=>answerDrive(s,date,dir,me,ans))}
   // Förälderns svar för en träning: kommer vi eller inte?
@@ -106,6 +107,6 @@ function GroupApp({group}){
     </main>
     <nav>{[
       ["home","🏠","Översikt"],["schedule","🚗","Körschema"],["balance","⚖️","Körsaldo"],["settings","⚙️","Inställningar"]].map(([id,icon,label])=><button key={id} className={tab===id?"active":""} onClick={()=>setTab(id)}><span>{icon}</span>{label}</button>)}</nav>
-    {edit && <EditModal edit={edit} calc={calc} state={state} onSave={setTrip} onClose={()=>setEdit(null)}/>}
+    {edit && <EditModal edit={edit} calc={calc} state={state} onSave={setTrip} onCancelled={setCancelled} onClose={()=>setEdit(null)}/>}
   </div>
 }

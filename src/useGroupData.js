@@ -18,9 +18,10 @@ export function useGroupData(group){
   const calc=useMemo(()=>calculate(state,season,now()),[state,season,todayIso,doneCount]);
 
   // Frys genomförda träningar så att senare ändringar i inställningarna inte skriver om historiken.
+  // Inställda träningar fryses inte; ångras inställningen fryses träningen som den då ser ut.
   useEffect(()=>{
     if(!status.canFreeze) return;
-    const toFreeze=season.filter(x=>calc.result[x.date].done && !state.history[x.date]);
+    const toFreeze=season.filter(x=>calc.result[x.date].done && !calc.result[x.date].cancelled && !state.history[x.date]);
     if(!toFreeze.length) return;
     const frozen=Object.fromEntries(toFreeze.map(x=>{const r=calc.result[x.date]; return [x.date,{attending:r.attending,dit:{drivers:r.dit.drivers},hem:{drivers:r.hem.drivers}}]}));
     setState(s=>({...s,history:{...frozen,...s.history}}));
@@ -33,7 +34,7 @@ export function useGroupData(group){
     const until=lockedUntil(now()), trips={};
     for(const x of season){
       if(x.date>=until) break;
-      if(calc.result[x.date].done) continue;
+      if(calc.result[x.date].done || calc.result[x.date].cancelled) continue;
       for(const dir of ["dit","hem"]) trips[key(x.date,dir)]=calc.result[x.date][dir].drivers.map(d=>d.name);
     }
     setState(s=>withLocks(s,trips));
