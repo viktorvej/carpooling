@@ -136,6 +136,14 @@ export function assignCars(drivers, attending, overrides={}, groups=[], together
   return {cars,unplaced:attending.filter(k=>!carOf(k)),moved};
 }
 
+// Inställd träning (cancelled[datum] = true): ingen kör och träningen räknas inte i körsaldot. Allt annat
+// (svar, förare, låsning, ändringar) ligger kvar, så att körschemat blir som förut om inställningen ångras.
+export function withCancelled(state,date,cancelled){
+  const all={...state.cancelled};
+  if(cancelled) all[date]=true; else delete all[date];
+  return {...state,cancelled:all};
+}
+
 // Förarens svar för en körning: "Jag kör" (bekräftar och låser) eller "Kan inte köra" (släpper körningen).
 // Ett nytt svar ersätter det tidigare; answer=null tar bort svaret.
 export function answerDrive(state,date,dir,name,answer){
@@ -179,6 +187,13 @@ export function calculate(state, dates, now, dirWeight=DIR_BALANCE_WEIGHT){
   for(const x of dates){
     const done=isDone(x,now);
     if(!soFar && !done) soFar={drives:{...drives},attends:{...attends}};
+    // Inställd träning: ingen är med och ingen kör. Gäller före historiken, så att även en träning som
+    // ställts in i efterhand räknas bort ur körsaldot.
+    if(state.cancelled[x.date]){
+      result[x.date]={attending:[],done,frozen:false,cancelled:true,attendanceChanged:false,locked:false,unconfirmed:[],answered:{},maybe:[],soon:false};
+      for(const dir of ["dit","hem"]) result[x.date][dir]={drivers:[],needed:0,capacity:0,declined:[],groups:[],together:()=>0,cars:[],unplaced:[],moved:[]};
+      continue;
+    }
     // Frysta (genomförda) träningar räknas från historiken, inte från nuvarande inställningar.
     // (Bara genomförda, så att testläget med ett tidigare ?idag-datum inte låser "framtida" träningar.)
     const frozen=done && state.history[x.date];

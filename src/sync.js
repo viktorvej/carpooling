@@ -4,7 +4,7 @@ import { key, DEFAULT_SEATS } from "./schedule.js";
 // Översätter mellan appens state och databasens dokument, så att varje ändring bara
 // skriver de dokument som berörs (under gruppens dokument, se firestoreState.js):
 //   families/{namn}      {attendance, drive, seats, confirmedAt?}
-//   days/{datum}         {attendanceOverride?: {barn: true|false}, answers?: {barn: true|false}, history?}
+//   days/{datum}         {attendanceOverride?: {barn: true|false}, answers?: {barn: true|false}, history?, cancelled?: true}
 //   trips/{datum|dit}    {manual?, seatOverride?: {namn: platser}, carOverride?: {barn: förare}, confirmed?, declined?, locked?}
 export const collections=["families","days","trips"];
 
@@ -30,6 +30,8 @@ export function emptyState(group){
     driverConfirmed: {}, declined: {},
     // {"datum|dit": [förare]} för körningar i den låsta veckan (se lockedUntil).
     locked: {},
+    // {datum: true} för inställda träningar (se withCancelled).
+    cancelled: {},
   };
 }
 
@@ -48,6 +50,7 @@ export function toDocs(state){
   for(const [d,v] of Object.entries(state.attendanceOverride)) day(d).attendanceOverride=v;
   for(const [d,v] of Object.entries(state.history)) day(d).history=v;
   for(const [d,v] of Object.entries(state.answers)) day(d).answers=v;
+  for(const d of Object.keys(state.cancelled)) day(d).cancelled=true;
   const trip=t=>docs.trips[t]??={};
   for(const [t,v] of Object.entries(state.manual)) trip(t).manual=v;
   for(const [t,v] of Object.entries(state.carOverride)) trip(t).carOverride=v;
@@ -81,6 +84,7 @@ export function fromDocs(docs,group){
     if(Object.keys(override).length) s.attendanceOverride[d]=override;
     if(Object.keys(answers).length) s.answers[d]=answers;
     if(v.history) s.history[d]=v.history;
+    if(v.cancelled) s.cancelled[d]=true;
   }
   for(const [t,v] of Object.entries(docs.trips||{})){
     if(v.manual) s.manual[t]=v.manual;

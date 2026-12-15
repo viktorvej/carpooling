@@ -55,7 +55,7 @@ service cloud.firestore {
         allow read: if root in roots();
         allow delete: if root in roots();
         allow create, update: if root in roots()
-          && request.resource.data.keys().hasOnly(['attendanceOverride', 'answers', 'history']);
+          && request.resource.data.keys().hasOnly(['attendanceOverride', 'answers', 'history', 'cancelled']);
       }
       match /trips/{trip} {
         allow read: if root in roots();

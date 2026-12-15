@@ -37,18 +37,23 @@ function myTrip(day,r,me){
 export default function HomeSection({season,calc,me,onEdit,onAnswer,onAnswerMany,onDrive}){
   const today=isoDate(now());
   const upcoming=season.filter(x=>!calc.result[x.date].done);
-  const next=upcoming[0];
-  if(!next) return <><div className="hero"><h2>Säsongen är slut</h2><p>Det finns inga fler träningar inlagda.</p></div><InstallTip/></>;
+  // Nästa träning som blir av. Inställda träningar före den visas som ett besked överst.
+  const next=upcoming.find(x=>!calc.result[x.date].cancelled);
+  const cancelledBefore=upcoming.filter(x=>calc.result[x.date].cancelled && (!next || x.date<next.date));
+  const cancelledNote=cancelledBefore.length>0 && <div className="card cancelled-info">❌ Inställd: {joinList(cancelledBefore.map(x=><b key={x.date}>{fmt(x.date)}</b>))}</div>;
+  if(!next) return <>{cancelledNote}<div className="hero"><h2>Säsongen är slut</h2><p>Det finns inga fler träningar inlagda.</p></div><InstallTip/></>;
   const day=calc.result[next.date];
   const attending=day.attending.includes(me), {answered}=answerState(day,me);
   const ask=!answered && (day.soon || day.maybe.includes(me));
-  const myDrives=upcoming.slice(1).flatMap(x=>["dit","hem"].filter(dir=>calc.result[x.date][dir].drivers.some(d=>d.name===me)).map(dir=>({...x,dir}))).slice(0,5);
+  const later=upcoming.filter(x=>x.date>next.date);
+  const myDrives=later.flatMap(x=>["dit","hem"].filter(dir=>calc.result[x.date][dir].drivers.some(d=>d.name===me)).map(dir=>({...x,dir}))).slice(0,5);
   // Kommande veckans träningar (efter nästa) att svara på, och de som kan bekräftas enligt förslaget.
   const weekEnd=new Date(today+"T00:00:00"); weekEnd.setDate(weekEnd.getDate()+7);
-  const week=upcoming.slice(1).filter(x=>x.date<=isoDate(weekEnd));
-  const toConfirm=[next,...week].map(x=>[x.date,answerState(calc.result[x.date],me)]).filter(([,s])=>!s.answered && s.value!==null).map(([date,s])=>[date,s.value]);
+  const week=later.filter(x=>x.date<=isoDate(weekEnd));
+  const toConfirm=[next,...week].filter(x=>!calc.result[x.date].cancelled).map(x=>[x.date,answerState(calc.result[x.date],me)]).filter(([,s])=>!s.answered && s.value!==null).map(([date,s])=>[date,s.value]);
 
   return <div>
+    {cancelledNote}
     <div className="my-summary">
       <div className="my-when">{whenLabel(next.date,today)} · {fmt(next.date)}{next.start&&` · ${fmtTime(next.start)}–${fmtTime(next.end)}`}</div>
       <div className={"my-question"+(ask?" open":"")}>
@@ -75,7 +80,7 @@ export default function HomeSection({season,calc,me,onEdit,onAnswer,onAnswerMany
     {week.length>0 && <>
       <h2 className="section-title">Kommer {me} den närmaste veckan?</h2>
       <div className="card week-answers">
-        {week.map(x=><div key={x.date}><span>{fmt(x.date)}</span><AnswerButtons day={calc.result[x.date]} me={me} onAnswer={v=>onAnswer(x.date,v)}/></div>)}
+        {week.map(x=><div key={x.date}><span>{fmt(x.date)}</span>{calc.result[x.date].cancelled ? <span className="cancelled-text">Inställd</span> : <AnswerButtons day={calc.result[x.date]} me={me} onAnswer={v=>onAnswer(x.date,v)}/>}</div>)}
         {toConfirm.length>0 && <button className="primary confirm-all" onClick={()=>onAnswerMany(toConfirm)}>Bekräfta förslagen ({toConfirm.length})</button>}
         <p className="muted">Streckad kant = förslag från dina inställningar, inte svarat än.</p>
       </div>

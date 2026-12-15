@@ -12,6 +12,12 @@ export default function DayCard({x,calc,me,onEdit,onAnswer,hideWeekBadge=false})
   const soon=day.soon;
   const name=n=>n===me?<span className="me-name">{n}</span>:n;
   // Passagerare som svarat att de kommer får en liten bock, så att föraren ser vilka som är klara.
+  // Inställd träning: bara beskedet, och Ändra för att ångra.
+  if(day.cancelled) return <section className={"day-card cancelled "+(past?"past ":"")+(current&&!hideWeekBadge?"current ":"")}>
+    <div className="day-head"><div><b>{fmt(x.date)}</b></div>
+      <div className="day-badges"><em className="cancelled-badge">INSTÄLLD</em>{current&&!hideWeekBadge&&<em>AKTUELL VECKA</em>}</div></div>
+    <div className="cancelled-note"><span>❌ Träningen är inställd – ingen körning.</span><button className="edit-btn" onClick={()=>onEdit({date:x.date,dir:"dit"})}>Ändra</button></div>
+  </section>;
   const kidName=k=><>{name(k)}{!past&&day.answered[k]===true&&<span className="kid-answered" title="Har svarat att de kommer">✓</span>}</>;
   return <section className={"day-card "+(past?"past ":"")+(current&&!hideWeekBadge?"current ":"")}>
     <div className="day-head"><div><b>{fmt(x.date)}</b></div>
